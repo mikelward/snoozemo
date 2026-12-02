@@ -25,35 +25,12 @@ on:
   # base.
   pull_request_target:
     types: [opened, synchronize, reopened, edited]
-  # TEMPORARY: `pull_request` and the `gate`/`lanes` check-run jobs below stay
-  # for one more step. A pull request's run comes from its own copy of this
-  # file under `pull_request` and from main's under `pull_request_target`, so
-  # the pull request adding pull_request_target is checked only by the old
-  # path, and dropping `pull_request` in the same change would leave it with
-  # no run at all. A follow-up drops them once this is on main.
-  #
-  # No paths filter on pull_request, deliberately: the main ruleset requires
-  # the `gate` check, and a required check that never reports blocks the PR
-  # forever — which is exactly what a path-filtered-out workflow produces.
-  # Housekeeping-only PRs skip the heavy jobs via `classify` instead, and
-  # `gate` verifies the skip was justified (the mikelward/lanes engine,
-  # policy in .github/lanes.conf, has the full design rationale).
-  #
-  # `edited` is load-bearing, not tidiness: a retarget changes what the
-  # diff is measured against while the head — and any `gate`/`lanes` check
-  # run already minted on it — stays exactly where it was, so a base
-  # change has to start a fresh run or the old verdict simply stands.
-  # Title and body edits re-run the lane too, deliberately: a skipped job
-  # would be worse than a redundant one, since GitHub counts a SKIPPED
-  # required check as satisfied.
-  pull_request:
-    types: [opened, synchronize, reopened, edited]
   # No automated caller any more. It existed for the screenshot job's refresh
   # step, whose `ci: refresh recorded screenshots` push was made with
   # `GITHUB_TOKEN` and therefore started no workflow run on its own (GitHub's
   # loop-prevention rule), leaving the required checks on the refreshed
   # commit's parent. `sync-screenshots` pushes with a PAT instead, which
-  # retriggers the whole `pull_request` round naturally — and had to, because
+  # retriggers the whole `pull_request_target` round naturally — and had to, because
   # a dispatch reaches only this workflow, so any required check living
   # outside it (`zizmor`, once the ruleset lists it) would never report on a
   # refreshed head and the pull request would wait on it forever. That is
@@ -67,9 +44,9 @@ on:
   # The `pr` input is REQUIRED so a dispatched run can never produce a weaker
   # verdict than the PR run it stands in for: without it, `docs_only` would be
   # forced false, the heavy jobs would run against the branch alone, and the
-  # resulting green `gate` on the head SHA could replace a red PR gate —
+  # resulting green `lanes` on the head SHA could replace a red PR verdict —
   # bypassing the prefix lint and the merge-ref build. With it, classify and
-  # gate judge the named PR's real diff and commits, and the build checks out
+  # finalize judge the named PR's real diff and commits, and the build checks out
   # that PR's merge ref, so the dispatched verdict is the PR verdict.
   workflow_dispatch:
     inputs:
@@ -135,9 +112,7 @@ concurrency:
   # `github.event.inputs.pr`, not `inputs.pr`: the payload field needs only
   # the `github` context, which `concurrency` certainly has. Same value for
   # a string input, no question about context availability at this scope.
-  # The event name is in the PR arm so a pull request's two runs during the
-  # switch, one per trigger, never cancel each other.
-  group: ci-${{ github.event_name == 'push' && format('main-{0}', github.sha) || format('{0}-{1}', github.event_name, github.event.pull_request.number || github.event.inputs.pr || github.ref) }}
+  group: ci-${{ github.event_name == 'push' && format('main-{0}', github.sha) || github.event.pull_request.number || github.event.inputs.pr || github.ref }}
   # Redundant given the per-commit group above (a group of one has nothing to
   # cancel), kept because it states the intent the group is enforcing.
   # An `edited` run never cancels: GitHub may start it after the run for a
@@ -157,7 +132,6 @@ jobs:
   # `statuses: write`: the write goes out on the App's installation token.
   init:
     name: Initialize lanes status
-    if: github.event_name == 'push' || github.event_name == 'pull_request_target'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: lanes
@@ -183,7 +157,7 @@ jobs:
       pull-requests: read
     outputs:
       docs_only: ${{ steps.lane.outputs.docs_only }}
-      # Only consumed by `gate`/`lanes`'s dispatch-binding check below — the
+      # Only consumed by `finalize`'s dispatch-binding check below — the
       # heavy jobs' own skip decision comes from `docs_only` above.
       base_sha: ${{ steps.lane.outputs.base_sha }}
     steps:
@@ -193,6 +167,9 @@ jobs:
           # The merge ref, not pull_request_target's default (main's tip):
           # .github/lanes.conf is read from this checkout.
           ref: ${{ (github.event.pull_request.number || inputs.pr) && format('refs/pull/{0}/merge', github.event.pull_request.number || inputs.pr) || '' }}
+          # A fork's merge ref is refused under pull_request_target without
+          # this. Safe: no job that runs it holds a secret or a write token.
+          allow-unsafe-pr-checkout: true
           persist-credentials: false
       - name: Classify
         id: lane
@@ -225,6 +202,9 @@ jobs:
           # PR-merged tree the PR run would, or it could green the verdict
           # without ever compiling it.
           ref: ${{ (github.event.pull_request.number || inputs.pr) && format('refs/pull/{0}/merge', github.event.pull_request.number || inputs.pr) || '' }}
+          # A fork's merge ref is refused under pull_request_target without
+          # this. Safe: no job that runs it holds a secret or a write token.
+          allow-unsafe-pr-checkout: true
           persist-credentials: false
 
       - name: Set up JDK
@@ -642,6 +622,9 @@ jobs:
           # A fork PR, or a dispatch, takes the merge ref: under
           # pull_request_target an empty ref would render main instead.
           ref: ${{ (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref) || ((github.event.pull_request.number || inputs.pr) && format('refs/pull/{0}/merge', github.event.pull_request.number || inputs.pr)) || '' }}
+          # A fork's merge ref is refused under pull_request_target without
+          # this. Safe: no job that runs it holds a secret or a write token.
+          allow-unsafe-pr-checkout: true
           # This job holds no write credential to begin with (contents: read
           # above), but false anyway — nothing here should assume otherwise
           # just because the checkout step's default happens to agree today.
@@ -814,9 +797,7 @@ jobs:
     # status-check function needed on the repo/event check: the bare `needs:`
     # already implies `success()`, so this is also skipped whenever
     # `screenshot-tests` itself failed or was skipped (docs-only PRs).
-    # Either PR trigger while both exist; the hub tells a lost race from a
-    # no-op by expected-head-sha, so the two runs' syncs can't clobber.
-    if: (github.event_name == 'pull_request' || github.event_name == 'pull_request_target') && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository
     uses: mikelward/ci-commit-artifact/.github/workflows/commit-artifact.yml@main
     # All three are required by GitHub's own static check at call time, not
     # by what this call actually exercises: the called workflow's `commit`
@@ -1004,105 +985,6 @@ jobs:
             fi
           fi
 
-  # The one check the main ruleset requires today. Always runs, always
-  # reports — green only when every heavy job succeeded, or when they were
-  # skipped and the skip is INDEPENDENTLY verified as justified: the diff
-  # re-derived as housekeeping-only and every commit subject carrying a
-  # housekeeping prefix. Any other combination — a failure anywhere, a skip
-  # on a code diff, classify itself failing — is an explicit red, never a
-  # silent pass.
-  #
-  # TEMPORARY, alongside `lanes` below: mikelward/lanes renamed its
-  # consumer-facing check from `gate` to `lanes` (mikelward/lanes#9), and
-  # the ruleset here still requires `gate`. Per that PR's staged-rename
-  # procedure (README.md "Renaming an existing consumer's check"), this
-  # duplicate keeps `gate` reporting until the ruleset is flipped to
-  # require `lanes` instead — then this job is deleted.
-  gate:
-    name: gate
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    needs: [classify, build, screenshot-tests, sync-screenshots]
-    # The old check run, for `pull_request` and dispatched runs only; under
-    # pull_request_target and on main, `finalize` publishes `lanes` instead.
-    if: always() && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
-    permissions:
-      contents: read
-      pull-requests: read
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
-        with:
-          persist-credentials: false
-      - name: Verdict
-        uses: mikelward/lanes@main
-        with:
-          mode: gate
-          pr: ${{ github.event.pull_request.number || inputs.pr }}
-          classify-result: ${{ needs.classify.result }}
-          # Only read on a dispatched run — the base classify recorded
-          # before the heavy jobs ran; a pull_request run takes the same
-          # commit from its own event payload.
-          base-sha: ${{ needs.classify.outputs.base_sha }}
-          # `sync` folds "skipped because this run can't sync" into
-          # "success": mikelward/lanes' gate() requires every named result to
-          # be uniformly success or uniformly skipped (lanes.mjs's
-          # parseResults/gate), and sync-screenshots is *expected* to skip on
-          # a fork PR or a push to main while build/screenshots succeed —
-          # left unfolded, that mix reads as "not all green, and not a
-          # justified skip" and fails every such run, including every push
-          # to main. A skip that instead means screenshot-tests itself was
-          # skipped (the docs-only path) is left alone, so it still lines up
-          # with build/screenshots also reading skipped there rather than
-          # breaking that path's own all-skipped justification instead.
-          results: >-
-            build=${{ needs.build.result }}
-            screenshots=${{ needs.screenshot-tests.result }}
-            sync=${{ (needs.sync-screenshots.result == 'skipped' && needs.screenshot-tests.result == 'success') && 'success' || needs.sync-screenshots.result }}
-
-  # The renamed check (mikelward/lanes#9) — this is what the ruleset should
-  # require once it has reported at least once on a real pull_request run.
-  # Identical to `gate` above; see that job's comment for why both exist
-  # for now.
-  lanes:
-    name: lanes
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    needs: [classify, build, screenshot-tests, sync-screenshots]
-    # The old check run, for `pull_request` and dispatched runs only; under
-    # pull_request_target and on main, `finalize` publishes `lanes` instead.
-    if: always() && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
-    permissions:
-      contents: read
-      pull-requests: read
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
-        with:
-          persist-credentials: false
-      - name: Verdict
-        uses: mikelward/lanes@main
-        with:
-          mode: gate
-          pr: ${{ github.event.pull_request.number || inputs.pr }}
-          classify-result: ${{ needs.classify.result }}
-          base-sha: ${{ needs.classify.outputs.base_sha }}
-          # `sync` folds "skipped because this run can't sync" into
-          # "success": mikelward/lanes' gate() requires every named result to
-          # be uniformly success or uniformly skipped (lanes.mjs's
-          # parseResults/gate), and sync-screenshots is *expected* to skip on
-          # a fork PR or a push to main while build/screenshots succeed —
-          # left unfolded, that mix reads as "not all green, and not a
-          # justified skip" and fails every such run, including every push
-          # to main. A skip that instead means screenshot-tests itself was
-          # skipped (the docs-only path) is left alone, so it still lines up
-          # with build/screenshots also reading skipped there rather than
-          # breaking that path's own all-skipped justification instead.
-          results: >-
-            build=${{ needs.build.result }}
-            screenshots=${{ needs.screenshot-tests.result }}
-            sync=${{ (needs.sync-screenshots.result == 'skipped' && needs.screenshot-tests.result == 'success') && 'success' || needs.sync-screenshots.result }}
-
   # Publishes the verdict as the App's `lanes` status: green only when every
   # job the lane called for passed, and a docs-lane skip is re-derived here
   # before it counts. The ruleset requires that status, never this job's own
@@ -1113,7 +995,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     needs: [init, classify, build, screenshot-tests, sync-screenshots]
-    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'pull_request_target') }}
+    if: ${{ !cancelled() }}
     environment: lanes
     permissions:
       contents: read
@@ -1125,16 +1007,24 @@ jobs:
           # Same as `classify`: the merge ref, so this reads the
           # .github/lanes.conf `classify` read, not main's.
           ref: ${{ (github.event.pull_request.number || inputs.pr) && format('refs/pull/{0}/merge', github.event.pull_request.number || inputs.pr) || '' }}
+          # A fork's merge ref is refused under pull_request_target without
+          # this. Safe: no job that runs it holds a secret or a write token.
+          allow-unsafe-pr-checkout: true
           persist-credentials: false
       - name: Verdict
         uses: mikelward/lanes@main
         with:
           mode: gate
-          pr: ${{ github.event.pull_request.number }}
+          pr: ${{ github.event.pull_request.number || inputs.pr }}
           classify-result: ${{ needs.classify.result }}
           base-sha: ${{ needs.classify.outputs.base_sha }}
-          # `sync` folds an expected skip into success, as `gate` above
-          # explains.
+          # `sync` folds "skipped because this run can't sync" into
+          # "success": mikelward/lanes' gate() requires every named result to
+          # be uniformly success or uniformly skipped, and sync-screenshots
+          # is expected to skip on a fork PR, a dispatch or a push to main
+          # while build/screenshots succeed. A skip that means
+          # screenshot-tests itself was skipped (the docs-only path) is left
+          # alone, so it lines up with the other skips there.
           results: >-
             build=${{ needs.build.result }}
             screenshots=${{ needs.screenshot-tests.result }}
