@@ -294,10 +294,10 @@ jobs:
         # would stay green if the loop stopped calling it.
         run: python3 scripts/release_notes_dedup_test.py
 
-      - name: Test the screenshot allow-list check
-        # Pins the check the screenshot job runs before Gradle, including
-        # that it passes on this repository's own workflow.
-        run: python3 scripts/check_screenshot_steps_test.py
+      - name: Test the screenshot recorder
+        # Pins which classes the screenshot job records, including this
+        # repository's own.
+        run: python3 scripts/record_screenshots_test.py
 
       - name: Check the core module stays free of Android
         # :core is a plain Kotlin JVM module on purpose (SPEC.md §11) — the state
@@ -647,31 +647,15 @@ jobs:
           # just because the checkout step's default happens to agree today.
           persist-credentials: false
 
-      - name: Check out the checker from the workflow's own revision
-        # The steps below come from this run's revision (the merge ref on a
-        # PR), not from the head branch checked out above, so the checker and
-        # the workflow it reads come from there too. A branch cut before the
-        # checker existed still gets checked, and the steps it reads are the
-        # ones that will actually run.
+      - name: Check out the recorder from the workflow's own revision
+        # The workflow's revision (main under pull_request_target), not the
+        # tree checked out above, so a pull request cannot change how its
+        # own screenshots are recorded; the classes come from its tree.
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
           path: .ci-revision
-          sparse-checkout: |
-            scripts
-            .github/workflows
+          sparse-checkout: scripts
           persist-credentials: false
-
-      - name: Check the screenshot steps against the test classes
-        # Before any Gradle work, so a step naming a missing class fails here
-        # with the class named, rather than as Gradle's "No tests found" line
-        # buried under a page of NO-SOURCE output — and a new
-        # *ScreenshotTest with no step below fails instead of recording
-        # nothing (TODO.md, maintainer 2026-08-23). The classes are the head
-        # branch's, which is what the steps compile.
-        run: >-
-          python3 .ci-revision/scripts/check_screenshot_steps.py
-          --repo .
-          --workflow .ci-revision/.github/workflows/ci.yml
 
       - name: Set up JDK
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961  # v5.7.0
@@ -719,44 +703,14 @@ jobs:
           # regenerates, as is the README beside them.
           rm -f docs/play-store/icon-512.png docs/play-store/feature-graphic.png
 
-      # One step per screenshot class, and the allow-list is deliberate: a new
-      # *ScreenshotTest that isn't listed here records nothing in CI even though
-      # it passes, so its snapshots would silently never exist.
-      #
-      # The debug build type only: release unit tests are off (app/build.gradle.kts).
-      - name: Run main screen screenshot tests
-        run: ./gradlew :app:testDebugUnitTest --tests "app.snoozemo.ui.MainScreenScreenshotTest" -Proborazzi.test.record=true
-
-      - name: Run welcome flow screenshot tests
-        run: ./gradlew :app:testDebugUnitTest --tests "app.snoozemo.ui.WelcomeScreenScreenshotTest" -Proborazzi.test.record=true
-
-      - name: Run permissions screen screenshot tests
-        run: ./gradlew :app:testDebugUnitTest --tests "app.snoozemo.ui.PermissionsScreenScreenshotTest" -Proborazzi.test.record=true
-
-      - name: Run settings screen screenshot tests
-        run: ./gradlew :app:testDebugUnitTest --tests "app.snoozemo.ui.SettingsScreenScreenshotTest" -Proborazzi.test.record=true
-
-      - name: Run licenses screen screenshot tests
-        # Records the attribution list from the committed
-        # res/raw/aboutlibraries.json — so the baseline moves whenever what the
-        # Play build bundles does. Drift in the list itself is caught by the
-        # export check in `build`.
-        run: ./gradlew :app:testDebugUnitTest --tests "app.snoozemo.ui.LicensesScreenScreenshotTest" -Proborazzi.test.record=true
-
-      - name: Run edge-to-edge screenshot tests
-        run: ./gradlew :app:testDebugUnitTest --tests "app.snoozemo.ui.EdgeToEdgeScreenshotTest" -Proborazzi.test.record=true
-
-      - name: Run tile mark screenshot tests
-        run: ./gradlew :app:testDebugUnitTest --tests "app.snoozemo.ui.TileMarkScreenshotTest" -Proborazzi.test.record=true
-
-      - name: Run launcher icon screenshot tests
-        run: ./gradlew :app:testDebugUnitTest --tests "app.snoozemo.ui.LauncherIconScreenshotTest" -Proborazzi.test.record=true
-
-      # The Play Store graphics are recorded like a screenshot, into
-      # docs/play-store/ rather than the snapshot tree, so this step is what
-      # keeps them from going stale after a launcher-drawable edit.
-      - name: Run Play Store graphics tests
-        run: ./gradlew :app:testDebugUnitTest --tests "app.snoozemo.ui.PlayStoreGraphicsScreenshotTest" -Proborazzi.test.record=true
+      # Every *ScreenshotTest class in the checked-out tree, one Gradle run
+      # each, so a pull request's new or renamed class records without a
+      # workflow change, which under pull_request_target it could not make.
+      # That includes the Play Store graphics, which record into
+      # docs/play-store/ rather than the snapshot tree. The debug build type
+      # only: release unit tests are off (app/build.gradle.kts).
+      - name: Record every screenshot class
+        run: python3 .ci-revision/scripts/record_screenshots.py --repo .
 
       - name: Save Robolectric's Android runtime
         # As in `build`: only once every step using it has passed, and only
