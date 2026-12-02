@@ -1,7 +1,7 @@
 ---
 trigger: always_on
 alwaysApply: true
-last_modified: 2026-11-24
+last_modified: 2026-12-02
 ---
 
 # Snoozemo
@@ -150,7 +150,7 @@ Shared by every mikelward repo and the user-level agent config; canonical in mik
 - **Build**. `./gradlew test` and `./gradlew lint`; `.claude/hooks/session-start.sh`
   sets up the SDK. Do Not Disturb and geofences need a real phone: say what you couldn't
   verify.
-- **Screenshots**. CI records them; each new screenshot class needs its own CI step.
+- **Screenshots**. CI records every `*ScreenshotTest` class it finds; no workflow step needed.
 - **What's new**. Title every commit and PR like a changelog line (maintainer,
   2026-10-23): an imperative verb, then the feature in the user's words, sentence case,
   ≤ ~70 chars, e.g. `Fix …`, `Improve …`, `Add …`, an optional parenthetical for how
