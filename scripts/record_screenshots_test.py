@@ -140,32 +140,55 @@ class RecordScreenshotsTest(unittest.TestCase):
         )
         gradlew.chmod(0o755)
 
-    def test_each_class_is_recorded_in_its_own_gradle_run(self):
-        root = self.tree(["AScreenshotTest", "BScreenshotTest"])
+    def test_classes_are_recorded_in_batches_of_five_per_module(self):
+        root = self.tree([f"{letter}ScreenshotTest" for letter in "ABCDEFG"])
         self.write(root, "wear/src/test/kotlin/app/example/W.kt", "package app.example\n\nclass WatchScreenshotTest\n")
         self.fake_gradle(root)
 
         result = run(root)
 
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        tests = lambda letters: " ".join(f"--tests app.example.{l}ScreenshotTest" for l in letters)
         self.assertEqual(
             [
-                ":app:testDebugUnitTest --tests app.example.AScreenshotTest -Proborazzi.test.record=true",
-                ":app:testDebugUnitTest --tests app.example.BScreenshotTest -Proborazzi.test.record=true",
+                f":app:testDebugUnitTest {tests('ABCDE')} -Proborazzi.test.record=true",
+                f":app:testDebugUnitTest {tests('FG')} -Proborazzi.test.record=true",
                 ":wear:testDebugUnitTest --tests app.example.WatchScreenshotTest -Proborazzi.test.record=true",
             ],
             (root / "gradle-calls.txt").read_text().splitlines(),
         )
+        self.assertIn("Recorded 8 screenshot classes.", result.stdout)
 
-    def test_a_failing_class_stops_the_run_and_is_named(self):
-        root = self.tree(["AScreenshotTest", "BScreenshotTest", "CScreenshotTest"])
-        self.fake_gradle(root, fail_on="BScreenshotTest")
+    def test_a_batch_size_of_one_records_each_class_in_its_own_run(self):
+        root = self.tree(["AScreenshotTest", "BScreenshotTest"])
+        self.fake_gradle(root)
+
+        result = run(root, "--batch-size", "1")
+
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertEqual(
+            [
+                ":app:testDebugUnitTest --tests app.example.AScreenshotTest -Proborazzi.test.record=true",
+                ":app:testDebugUnitTest --tests app.example.BScreenshotTest -Proborazzi.test.record=true",
+            ],
+            (root / "gradle-calls.txt").read_text().splitlines(),
+        )
+
+    def test_a_batch_size_below_one_is_refused(self):
+        result = run(self.tree(["AScreenshotTest"]), "--batch-size", "0")
+
+        self.assertEqual(2, result.returncode)
+        self.assertIn("must be 1 or more", result.stderr)
+
+    def test_a_failing_batch_stops_the_run_and_names_its_classes(self):
+        root = self.tree([f"{letter}ScreenshotTest" for letter in "ABCDEFG"])
+        self.fake_gradle(root, fail_on="AScreenshotTest")
 
         result = run(root)
 
         self.assertEqual(3, result.returncode)
-        self.assertIn("::error::Recording app.example.BScreenshotTest failed", result.stdout)
-        self.assertNotIn("CScreenshotTest", (root / "gradle-calls.txt").read_text())
+        self.assertIn("::error::Recording app.example.AScreenshotTest, app.example.BScreenshotTest", result.stdout)
+        self.assertNotIn("FScreenshotTest", (root / "gradle-calls.txt").read_text())
 
     def test_this_repository_has_screenshot_classes_to_record(self):
         result = run(REPO, "--list")

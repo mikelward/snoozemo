@@ -686,8 +686,8 @@ jobs:
           # regenerates, as is the README beside them.
           rm -f docs/play-store/icon-512.png docs/play-store/feature-graphic.png
 
-      # Every *ScreenshotTest class in the checked-out tree, one Gradle run
-      # each, so a pull request's new or renamed class records without a
+      # Every *ScreenshotTest class in the checked-out tree, up to five to a
+      # Gradle run, so a pull request's new or renamed class records without a
       # workflow change, which under pull_request_target it could not make.
       # That includes the Play Store graphics, which record into
       # docs/play-store/ rather than the snapshot tree. The debug build type

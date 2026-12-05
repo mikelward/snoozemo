@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
 """Records every screenshot class the test sources declare.
 
-CI's screenshot job runs this, one Gradle run per `*ScreenshotTest` class
-in any module (`app`, `wear`, ...),
-so a new or renamed class records without a workflow change. The job takes
+CI's screenshot job runs this over every `*ScreenshotTest` class in any
+module (`app`, `wear`, ...), so a new or renamed class records without a
+workflow change. The job takes
 this script from the workflow's own revision (main, under
 pull_request_target) and the classes from the tree it records, so a pull
 request's own classes are recorded by a script it cannot edit.
 
-One Gradle run per class, as the per-class steps this replaces did, so one
-class's Robolectric state never leaks into another's. The first failing
-class stops the run and is named in an `::error::` line.
+Classes are recorded in batches of up to five per Gradle run, in name
+order within each module. Each run pays its own configuration phase, test
+JVM start and Robolectric sandbox init, about 10 of the 12-19 seconds a
+one-class run takes, so batching cuts the job's billed minutes. Batches
+rather than one run on purpose: a batch bounds what a cross-class order
+dependence could reach and leaves a failure cheap to bisect (`--batch-size
+1` records one class per run). The first failing batch stops the run and
+its classes are named in an `::error::` line.
 
 Standard library only. Run it directly:
-    python3 scripts/record_screenshots.py [--repo DIR] [--list]
+    python3 scripts/record_screenshots.py [--repo DIR] [--list] [--batch-size N]
 
 The same file in every Android app that records screenshots: change them all.
 """
@@ -44,6 +49,7 @@ TEST_ROOTS = [
 SUFFIX = "ScreenshotTest"
 TASK = "testDebugUnitTest"
 RECORD = "-Proborazzi.test.record=true"
+BATCH_SIZE = 5
 
 
 def code_only(text):
@@ -115,25 +121,48 @@ def screenshot_classes(repo):
     return found
 
 
-def record(repo, classes):
-    """Runs Gradle once per class in `repo`; returns the exit status."""
+def batches(classes, size):
+    """`classes` split into `(module, names)` runs of at most `size` names,
+    one module per run, in the order given."""
+    runs = []
     for module, name in classes:
-        print(f"::group::Record {name}", flush=True)
-        result = subprocess.run(
-            ["./gradlew", f":{module}:{TASK}", "--tests", name, RECORD], cwd=repo, check=False
-        )
+        if runs and runs[-1][0] == module and len(runs[-1][1]) < size:
+            runs[-1][1].append(name)
+        else:
+            runs.append((module, [name]))
+    return runs
+
+
+def record(repo, classes, size):
+    """Runs Gradle once per batch of classes in `repo`; returns the exit status."""
+    for module, names in batches(classes, size):
+        short = ", ".join(name.rsplit(".", 1)[-1] for name in names)
+        print(f"::group::Record {short}", flush=True)
+        tests = [arg for name in names for arg in ("--tests", name)]
+        result = subprocess.run(["./gradlew", f":{module}:{TASK}", *tests, RECORD], cwd=repo, check=False)
         print("::endgroup::", flush=True)
         if result.returncode != 0:
-            print(f"::error::Recording {name} failed (Gradle exit status {result.returncode}); its log is in the group above.")
+            print(
+                f"::error::Recording {', '.join(names)} failed (Gradle exit status {result.returncode}); "
+                "the failing class is in the group above."
+            )
             return result.returncode
     print(f"Recorded {len(classes)} screenshot classes.")
     return 0
+
+
+def positive(value):
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be 1 or more")
+    return number
 
 
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repo", default=Path.cwd(), type=Path)
     parser.add_argument("--list", action="store_true", help="print the classes instead of recording them")
+    parser.add_argument("--batch-size", default=BATCH_SIZE, type=positive, help="classes per Gradle run")
     args = parser.parse_args(argv)
     try:
         classes = screenshot_classes(args.repo)
@@ -147,7 +176,7 @@ def main(argv):
     if args.list:
         print("\n".join(f"{module} {name}" for module, name in classes))
         return 0
-    return record(args.repo, classes)
+    return record(args.repo, classes, args.batch_size)
 
 
 if __name__ == "__main__":
