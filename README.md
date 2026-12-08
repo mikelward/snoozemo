@@ -1,5 +1,10 @@
 # Snoozemo
 
+[![CI (main)](https://github.com/mikelward/snoozemo/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/mikelward/snoozemo/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush)
+· [Main CI](https://github.com/mikelward/snoozemo/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush)
+· [Play deploys](https://github.com/mikelward/snoozemo/deployments/production)
+· [Releases](https://github.com/mikelward/snoozemo/releases)
+
 Snoozemo puts your Android phone into Do Not Disturb **until you leave where you are right
 now**. One tap on a Quick Settings tile arms it; walking away disarms it. No timers to
 guess at, no remembering to turn DND back off.
