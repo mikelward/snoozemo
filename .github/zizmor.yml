@@ -20,6 +20,7 @@ rules:
         # lanes jobs invoke — same repo-tracked-deliberately reasoning as
         # the rest of this list.
         "mikelward/lanes": ref-pin
+        "mikelward/runners/select": ref-pin
         "mikelward/codex-review": ref-pin
         # Same repository, but the key is matched whole against the `uses:`
         # value including the workflow path, so the reusable workflow the
