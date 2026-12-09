@@ -160,6 +160,8 @@ jobs:
       # Only consumed by `finalize`'s dispatch-binding check below — the
       # heavy jobs' own skip decision comes from `docs_only` above.
       base_sha: ${{ steps.lane.outputs.base_sha }}
+      android_runner: ${{ steps.runner.outputs.android_runner }}
+      release_runner: ${{ steps.runner.outputs.release_runner }}
     steps:
       - name: Check out repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
@@ -177,10 +179,16 @@ jobs:
         with:
           mode: classify
           pr: ${{ github.event.pull_request.number || inputs.pr }}
+      - name: Select runner backend
+        id: runner
+        uses: mikelward/runners/select@main
+        with:
+          backend: ${{ vars.CI_RUNNER_BACKEND || 'github' }}
+          dispatch-pr: ${{ inputs.pr || '' }}
 
   build:
     name: Build and unit test
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(needs.classify.outputs.android_runner) }}
     needs: classify
     if: needs.classify.outputs.docs_only != 'true'
     # Fail fast if a test deadlocks instead of burning the 6-hour default.
@@ -592,7 +600,7 @@ jobs:
 
   screenshot-tests:
     name: Screenshot tests
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(needs.classify.outputs.android_runner) }}
     needs: classify
     if: needs.classify.outputs.docs_only != 'true'
     timeout-minutes: 30
@@ -1056,7 +1064,7 @@ jobs:
       github.ref == 'refs/heads/main' && github.event_name == 'push' &&
       needs.classify.outputs.docs_only != 'true'
     needs: classify
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(needs.classify.outputs.release_runner) }}
     timeout-minutes: 30
     environment: production
     env:
