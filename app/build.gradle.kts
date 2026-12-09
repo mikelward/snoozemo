@@ -578,6 +578,8 @@ tasks.withType<Test>().configureEach {
     // jdk.internal.access.SharedSecrets, which java.base doesn't export; without this
     // every Robolectric test fails in setup with IllegalAccessException.
     jvmArgs("--add-exports=java.base/jdk.internal.access=ALL-UNNAMED")
+    // Split Robolectric/Roborazzi classes across forks without starving the Gradle daemon's memory.
+    maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
     // Source-text tests (PlayStoreGraphicsScreenshotTest, TileTrampolineSetupTest) read every
     // non-test source set straight from the working directory: track them as task inputs so
     // the build cache reruns the tests on any edit to them. A file tree, since src/debug and
