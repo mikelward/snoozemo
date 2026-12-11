@@ -112,7 +112,7 @@ concurrency:
   # `github.event.inputs.pr`, not `inputs.pr`: the payload field needs only
   # the `github` context, which `concurrency` certainly has. Same value for
   # a string input, no question about context availability at this scope.
-  group: ci-${{ github.event_name == 'push' && format('main-{0}', github.sha) || github.event.pull_request.number || github.event.inputs.pr || github.ref }}
+  group: ci-${{ github.event_name == 'push' && 'main' || github.event.pull_request.number || github.event.inputs.pr || github.ref }}
   # Redundant given the per-commit group above (a group of one has nothing to
   # cancel), kept because it states the intent the group is enforcing.
   # An `edited` run never cancels: GitHub may start it after the run for a
@@ -156,7 +156,9 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      docs_only: ${{ steps.lane.outputs.docs_only }}
+      # Coalesced main pushes may have evicted earlier code commits, so never skip
+      # build/release on push to main based on only the newest commit's diff.
+      docs_only: ${{ github.event_name != 'push' && steps.lane.outputs.docs_only == 'true' }}
       # Only consumed by `finalize`'s dispatch-binding check below — the
       # heavy jobs' own skip decision comes from `docs_only` above.
       base_sha: ${{ steps.lane.outputs.base_sha }}
