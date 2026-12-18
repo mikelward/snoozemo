@@ -1,7 +1,7 @@
 ---
 trigger: always_on
 alwaysApply: true
-last_modified: 2026-12-10
+last_modified: 2026-12-18
 ---
 
 # Snoozemo
@@ -27,8 +27,13 @@ Shared by every mikelward repo and the user-level agent config; canonical in mik
 ### Talking to the user
 
 - **Questions**. One at a time; wait for the answer.
-- **Messages**. Send one only for a question, a blocker, something to act on, or a change
-  of plan. No progress reports or narrating events.
+- **Before editing**. Before your first edit, git write, or PR for a request (including
+  after a resume), output a 1–3 line summary of the concrete changes you're about to make,
+  then proceed without waiting for confirmation.
+- **Mistakes**. Don't apologize; state what prevents it from happening again.
+- **Messages**. Beyond that pre-edit summary, send a message only for a question, a
+  blocker, something to act on, or a change of plan. No progress reports or narrating
+  steps.
 - **Claude Code**. It reliably shows only a turn's last message; put everything there.
 - **Replies**. Short, key point first, ending with open PR links and any pending
   question.
@@ -153,7 +158,8 @@ Shared by every mikelward repo and the user-level agent config; canonical in mik
 - **Build**. `./gradlew test` and `./gradlew lint`; `.claude/hooks/session-start.sh`
   sets up the SDK. Do Not Disturb and geofences need a real phone: say what you couldn't
   verify.
-- **Screenshots**. CI records every `*ScreenshotTest` class it finds; no workflow step needed.
+- **Screenshots**. Every UI change includes screenshots of the changed UI in both chat and
+  the PR comments. CI records every `*ScreenshotTest` class it finds; no workflow step needed.
 - **What's new**. Title every commit and PR like a changelog line (maintainer,
   2026-10-23): an imperative verb, then the feature in the user's words, sentence case,
   ≤ ~70 chars, e.g. `Fix …`, `Improve …`, `Add …`, an optional parenthetical for how
@@ -179,6 +185,6 @@ Shared by every mikelward repo and the user-level agent config; canonical in mik
   else changed (then one bullet: libraries were updated) and anything the range undid;
   range above, omissions below.
 - **UI**. 4dp grid, short copy, standard Material icons.
-- **Translations**. Wait until the maintainer approves the English.
+- **Translations**. Translate new strings across supported locales in the same PR.
 - **Shared script**. `scripts/publish-github-release.sh` is identical across the Android
   apps: change them all.
