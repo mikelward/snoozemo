@@ -83,7 +83,10 @@ internal val LocalPageOnTop = compositionLocalOf { true }
  * Deeper pages ([depth]) open over shallower ones; going to a shallower one
  * closes. Pages of equal depth open, as moving forward does. Pages with the
  * same [contentKey] are the same page: a change between them redraws it in
- * place rather than animating.
+ * place rather than animating. The key is a string because it goes into the
+ * positional keys `rememberSaveable` restores by: an enum's or a class's hash
+ * changes from one process to the next, which would drop a page's saved state
+ * after the process died (Codex, simmo PR #401).
  *
  * As in stopdash, a page closing keeps the look it had as it goes, its last
  * frame, rather than drawing what closing reset or composing on: it is gone
@@ -97,7 +100,7 @@ internal fun <T> PageHost(
     depth: (T) -> Int,
     backTo: T?,
     onBack: (T) -> Unit,
-    contentKey: (T) -> Any? = { it },
+    contentKey: (T) -> String,
     content: @Composable (T) -> Unit,
 ) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl

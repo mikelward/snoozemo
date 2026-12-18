@@ -1680,6 +1680,7 @@ class MainActivity : ComponentActivity() {
                             Screen.WELCOME, Screen.MAIN -> null
                         },
                         onBack = { screen = it },
+                        contentKey = { it.name },
                     ) { shown ->
                     when (shown) {
                         Screen.WELCOME -> {
