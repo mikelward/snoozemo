@@ -263,6 +263,18 @@ class MainActivity : ComponentActivity() {
     internal var permissionsOrigin by mutableStateOf(Screen.MAIN)
 
     /**
+     * How deep [page] sits, for which way [PageHost] animates: Settings and
+     * Permissions open over Main, Licenses over Settings, and Permissions one
+     * deeper than the screen that opened it.
+     */
+    private fun screenDepth(page: Screen): Int = when (page) {
+        Screen.WELCOME, Screen.MAIN -> 0
+        Screen.SETTINGS -> 1
+        Screen.LICENSES -> 2
+        Screen.PERMISSIONS -> screenDepth(permissionsOrigin) + 1
+    }
+
+    /**
      * Which card of the welcome flow is showing, while [screen] is
      * [Screen.WELCOME] (`SPEC.md` §4.2). Internal for the same test-only reason
      * as [screen], and saved across a configuration change beside it — a
@@ -1655,7 +1667,21 @@ class MainActivity : ComponentActivity() {
             val fontSize = rememberAppFontSizeState()
             SnoozemoTheme(fontSize) {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    when (screen) {
+                    // Back from a page goes to the page it was opened from,
+                    // a back swipe drawing the close as the finger moves;
+                    // Welcome and Main handle their own back.
+                    PageHost(
+                        page = screen,
+                        depth = ::screenDepth,
+                        backTo = when (screen) {
+                            Screen.PERMISSIONS -> permissionsOrigin
+                            Screen.SETTINGS -> Screen.MAIN
+                            Screen.LICENSES -> Screen.SETTINGS
+                            Screen.WELCOME, Screen.MAIN -> null
+                        },
+                        onBack = { screen = it },
+                    ) { shown ->
+                    when (shown) {
                         Screen.WELCOME -> {
                             // The same seam the main screen's invite card
                             // uses, so the question appears in the flow exactly
@@ -1913,7 +1939,6 @@ class MainActivity : ComponentActivity() {
                             // (see `onCreate`/`onSaveInstanceState`), so a
                             // rotation here doesn't strand Done/back with
                             // nowhere it remembers coming from.
-                            BackHandler { screen = permissionsOrigin }
                             PermissionsScreen(
                                 access = access,
                                 notifications = notifications,
@@ -1940,7 +1965,6 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                         Screen.SETTINGS -> {
-                            BackHandler { screen = Screen.MAIN }
                             SettingsScreen(
                                 tileAdded = tileAdded,
                                 filtersRuleId = filtersRuleId,
@@ -1993,9 +2017,9 @@ class MainActivity : ComponentActivity() {
                         // instance state above, so a rotation partway down the
                         // list stays on the page.
                         Screen.LICENSES -> {
-                            BackHandler { screen = Screen.SETTINGS }
                             LicensesScreen(onBack = { screen = Screen.SETTINGS })
                         }
+                    }
                     }
                     // The one disclosure this app shows: SPEC.md §12 requires it
                     // precede the background-location prompt specifically (Play's
