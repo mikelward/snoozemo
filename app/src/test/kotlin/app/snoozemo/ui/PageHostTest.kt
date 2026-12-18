@@ -49,6 +49,7 @@ class PageHostTest {
                 depth = { if (it == ROOT) 0 else 1 },
                 backTo = if (page == SUB) ROOT else null,
                 onBack = { page = it },
+                contentKey = { it },
             ) { shown ->
                 val top = LocalPageOnTop.current
                 SideEffect { if (top) onTop.add(shown) else onTop.remove(shown) }
