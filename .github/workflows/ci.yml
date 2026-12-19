@@ -269,6 +269,10 @@ jobs:
         # Ahead of the Gradle work because it takes about a second and needs
         # nothing but the checkout.
         run: python3 scripts/publish_github_release_test.py
+      - name: Test the screenshot pixel comparison
+        # scripts/screenshot_drift.py runs in `screenshot-tests` from main's
+        # revision, so a pull request changing it is only tested here.
+        run: python3 scripts/screenshot_drift_test.py
       - name: Test the shallow-clone deepener
         # scripts/unshallow.sh runs from the session-start hook, which no CI job
         # executes. Pins that a single-branch feature clone comes out complete
@@ -721,6 +725,13 @@ jobs:
       # only: release unit tests are off (app/build.gradle.kts).
       - name: Record every screenshot class
         run: python3 .ci-revision/scripts/record_screenshots.py --repo .
+      - name: Keep screenshots whose pixels did not change
+        # A library update can re-encode a PNG without changing a pixel. Put
+        # those back to their committed bytes, so `sync-screenshots` commits
+        # and the drift checks below fail only on real changes. The Play
+        # Store graphics record the same way. From the workflow's own
+        # revision, like the recorder.
+        run: python3 .ci-revision/scripts/screenshot_drift.py --restore-only app/src/test/snapshots/images docs/play-store
 
       - name: Save Robolectric's Android runtime
         # As in `build`: only once every step using it has passed, and only
