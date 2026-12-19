@@ -1,6 +1,6 @@
 name: gradle-update
 
-# One batched Gradle dependency PR per week, produced by the shared
+# One batched Gradle dependency PR per day, produced by the shared
 # mikelward/gradle-update workflow: every gradle/libs.versions.toml entry
 # moves to the newest stable release within its current major, the checks
 # below validate the batch, and a passing batch lands by auto-merge. All
@@ -18,7 +18,7 @@ name: gradle-update
 # main by design, so the moving piece would move regardless.
 on:
   schedule:
-    - cron: '17 6 * * 6'   # Saturdays, off the congested top of the hour
+    - cron: '17 6 * * *'   # daily, off the congested top of the hour
   workflow_dispatch:
 permissions: {}
 concurrency:
@@ -45,7 +45,7 @@ jobs:
     with:
       # androidlog is published to a branch of its own repository rather than
       # to Maven Central, so the engine can't discover its releases through
-      # the default repositories. Declaring it here is what lets the weekly
+      # the default repositories. Declaring it here is what lets the daily
       # batch see a new version at all — without it the coordinate would sit
       # at whatever it was pinned to, silently, with no failing run to say so.
       extra-repositories: |
@@ -55,7 +55,7 @@ jobs:
       # the input exempts a key only when every coordinate it pins is named.
       # The cooldown exists to let a bad third-party release be yanked before
       # it reaches a consumer; it buys nothing against a library this owner
-      # publishes and reviews, and only delays a fix by a week.
+      # publishes and reviews, and only delays a fix by a day.
       no-cooldown-for: |
         com.mikelward.androidlog:logging-core
         com.mikelward.androidlog:logging-android
