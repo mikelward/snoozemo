@@ -439,7 +439,9 @@ android {
     // The platform the remote-session provisioning hook seeds
     // (.claude/hooks/session-start.sh); AGP installs the compileSdk minor
     // platform itself on the first build.
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "app.snoozemo"
