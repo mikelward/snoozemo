@@ -18,7 +18,11 @@ name: gradle-update
 # main by design, so the moving piece would move regardless.
 on:
   schedule:
-    - cron: '17 6 * * *'   # daily, off the congested top of the hour
+    # Wednesdays and Saturdays at 03:19 UTC. Each repository has its own
+    # hour and minute, never the top of the hour, so the fleet's batches
+    # don't reach the package registries together: started in the same
+    # minute, they got Maven Central's rate limit (HTTP 429) on 2026-12-20.
+    - cron: '19 3 * * 3,6'
   workflow_dispatch:
 permissions: {}
 concurrency:
@@ -46,7 +50,7 @@ jobs:
     with:
       # androidlog is published to a branch of its own repository rather than
       # to Maven Central, so the engine can't discover its releases through
-      # the default repositories. Declaring it here is what lets the daily
+      # the default repositories. Declaring it here is what lets the
       # batch see a new version at all — without it the coordinate would sit
       # at whatever it was pinned to, silently, with no failing run to say so.
       extra-repositories: |
