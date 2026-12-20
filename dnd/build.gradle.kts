@@ -7,7 +7,9 @@ plugins {
 
 android {
     namespace = "app.snoozemo.dnd"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         minSdk = 35
