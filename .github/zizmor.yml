@@ -34,6 +34,7 @@ rules:
         # the rest of this list: this account's own repo, gated behind its
         # own CI and Codex review, tracked deliberately at `@main`.
         "mikelward/ci-commit-artifact/.github/workflows/commit-artifact.yml": ref-pin
+        "mikelward/ci-screenshots/.github/workflows/post-screenshot-diff.yml": ref-pin
         # Official actions may pin to a tag, as every workflow here does.
         # Hash-pinning them instead is a deliberate open question, tracked
         # the same way mikelward/codex-review tracks it for itself.
