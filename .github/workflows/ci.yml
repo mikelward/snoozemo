@@ -892,153 +892,34 @@ jobs:
     # this file in .github/zizmor.yml, with the same reason.
     secrets: inherit
 
-  # Embeds every snapshot this PR adds, removes, or changes, pinned to commit
-  # SHAs, into a single auto-updated PR comment (marker: <!-- screenshot-diff
-  # -->) so reviewers see the visual delta inline without downloading the
-  # artifact. Split out of `screenshot-tests`/`sync-screenshots` into its own
-  # job because a reusable-workflow job (`sync-screenshots` above) can't carry
-  # extra steps of its own.
+  # Calls mikelward/ci-screenshots to build 3-panel Before / After / Diff
+  # composite PNGs for changed snapshots (and upload added snapshots) to
+  # Cloudflare R2 under unguessable content-addressed keys, then embed them in
+  # a single auto-updated PR comment (`<!-- screenshot-diff -->`). Degrades to
+  # a pixel-diff summary table + native GitHub Files Changed links when R2 is
+  # unconfigured or unreachable.
   post-screenshot-diff:
-    name: Post screenshot diffs as a PR comment
-    runs-on: ubuntu-latest
+    name: post-screenshot-diff
     needs: [sync-screenshots]
     # Same-repo-PR-ness is already implied here: sync-screenshots only
     # reaches `success` (rather than being skipped) on that path, per its own
     # `if:` above.
     if: needs.sync-screenshots.result == 'success'
-    timeout-minutes: 5
+    uses: mikelward/ci-screenshots/.github/workflows/post-screenshot-diff.yml@main
     permissions:
       contents: read
       pull-requests: write
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
-        with:
-          fetch-depth: 0
-          # The hub workflow's own authoritative result — the resulting head
-          # of branch-ref after it ran, whether or not it actually pushed —
-          # never a commit made locally in this job (there isn't one) or one
-          # that might not have actually landed. Diffing against anything
-          # else risks pinning an image URL to a SHA the branch was never
-          # actually at.
-          ref: ${{ needs.sync-screenshots.outputs.commit-sha }}
-          persist-credentials: false
-
-      - name: Post screenshot diffs as a PR comment
-        # GitHub renders "Binary files not rendered" for PNG diffs in the mobile
-        # app, so the Files tab is not a review surface for snapshots; embedded
-        # images are. Never gates the job.
-        #
-        # Embeds go through github.com/<repo>/raw/<sha>/… rather than
-        # raw.githubusercontent.com: that CDN origin never sees a github.com
-        # session cookie, so every embed 404s once the repo is private.
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          set -euo pipefail
-          BASE_SHA=$(git merge-base HEAD "origin/${GITHUB_BASE_REF}")
-          HEAD_SHA=$(git rev-parse HEAD)
-          # Deletions count. A removed or renamed screenshot test is a *change
-          # to the UI record* with no after-image, and the step that clears the
-          # directory before recording makes it a reachable state rather than a
-          # theoretical one. Left out, a reviewer sees no trace of a state the
-          # app used to have.
-          # --no-renames, or a snapshot renamed without a pixel changing is
-          # emitted as `R100<TAB>old<TAB>new`, which this filter drops — and a
-          # rename-only PR would then report itself as having no screenshot
-          # changes at all. With it, the same rename arrives as a deletion plus
-          # an addition, which is also the truthful thing to show a reviewer.
-          mapfile -t entries < <(git diff --no-renames --name-status "$BASE_SHA" HEAD -- app/src/test/snapshots/images/ | grep -E '^[AMD]' || true)
-          raw="https://github.com/${GITHUB_REPOSITORY}/raw"
-          files="https://github.com/${GITHUB_REPOSITORY}/pull/${PR_NUMBER}/files"
-          if [ ${#entries[@]} -eq 0 ]; then
-            # Not an early exit. A PR that *had* screenshot changes and no
-            # longer does already has a comment full of images that are no
-            # longer in the diff, and leaving it there is worse than never
-            # having posted: it shows a UI state this branch does not produce.
-            # So fall through with a body that says so, and post it only if
-            # there is an existing comment to correct (below).
-            echo "No screenshot changes vs merge-base."
-            body="<!-- screenshot-diff -->"$'\n'"## Screenshot diffs"$'\n\n'"No screenshot changes on this PR as of \`${HEAD_SHA:0:7}\`."
-          else
-          body="<!-- screenshot-diff -->"$'\n'"## Screenshot diffs"$'\n\n'"Auto-posted by CI. Images pinned to \`${HEAD_SHA:0:7}\`; each caption opens the diff."$'\n'
-          # A fixed item count either truncates real changes well below
-          # GitHub's actual comment limit or, picked generously, still lets a
-          # handful of oversized entries blow past it — the limit that
-          # matters is GitHub's, not a headcount. So budget characters
-          # instead: keep adding entries until the next one would push the
-          # comment past 60000 (the same margin below GitHub's 65536-char
-          # cap this file already uses for the failing-tests comment above),
-          # and only then say so.
-          shown=0
-          truncated=0
-          for entry in "${entries[@]}"; do
-            status="${entry%%$'\t'*}"
-            path="${entry#*$'\t'}"
-            name=$(basename "$path")
-            # GitHub anchors a file in the Files changed tab by the sha256 of its path.
-            anchor=$(printf '%s' "$path" | sha256sum | cut -d' ' -f1)
-            case "$status" in
-              A)
-                chunk=$'\n'"**Added — [\`${name}\`](${files}#diff-${anchor})**"$'\n\n'"<img src=\"${raw}/${HEAD_SHA}/${path}\" width=\"320\">"$'\n'
-                ;;
-              D)
-                # Before-image only: there is no after. Pinned to the merge
-                # base, which is the last commit that still had the file.
-                chunk=$'\n'"**Removed — [\`${name}\`](${files}#diff-${anchor})**"$'\n\n'"<img src=\"${raw}/${BASE_SHA}/${path}\" width=\"320\">"$'\n'
-                ;;
-              *)
-                chunk=$'\n'"**Changed — [\`${name}\`](${files}#diff-${anchor})**"$'\n\n'"| Before | After |"$'\n'"| --- | --- |"$'\n'"| <img src=\"${raw}/${BASE_SHA}/${path}\" width=\"320\"> | <img src=\"${raw}/${HEAD_SHA}/${path}\" width=\"320\"> |"$'\n'
-                ;;
-            esac
-            if [ $(( ${#body} + ${#chunk} )) -gt 60000 ]; then
-              truncated=1
-              break
-            fi
-            body+="$chunk"
-            shown=$((shown+1))
-          done
-          if [ "$truncated" -eq 1 ]; then
-            body+=$'\n'"_…truncated: showing $shown of ${#entries[@]} changed screenshots (comment near GitHub's size limit)._"
-          fi
-          fi
-          # The lookup must skip rather than guess. Its result picks
-          # update-vs-create, so an error swallowed into an empty id doesn't
-          # lose the comment — it posts a *duplicate*, and every later run
-          # duplicates again. `gh api` exits non-zero on both an HTTP error and
-          # a body jq can't parse, which is exactly the pair a hand-rolled
-          # `curl | jq` had to check separately.
-          #
-          # --paginate for the same reason: past 100 comments the marker falls
-          # off page one, which produces that same duplicate from a different
-          # cause. The jq filter runs per page, so this takes the first id
-          # rather than indexing into one page's array.
-          if ! ids=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments?per_page=100" \
-            --jq '.[] | select((.body // "") | startswith("<!-- screenshot-diff -->")) | .id'); then
-            echo "::warning::Could not list PR comments; skipping the screenshot-diff comment rather than risking a duplicate. The snapshots are in the roborazzi-screenshots artifact."
-            exit 0
-          fi
-          existing="${ids%%$'\n'*}"
-          if [ -n "$existing" ]; then
-            if gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${existing}" \
-              -f body="$body" > /dev/null; then
-              echo "Updated screenshot-diff comment ${existing}."
-            else
-              echo "::warning::Could not update screenshot-diff comment ${existing}; the snapshots are in the roborazzi-screenshots artifact."
-            fi
-          elif [ ${#entries[@]} -eq 0 ]; then
-            # Nothing to show and no stale comment to correct.
-            echo "No screenshot changes and no existing comment; nothing to post."
-          else
-            if gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
-              -f body="$body" > /dev/null; then
-              echo "Posted new screenshot-diff comment."
-            else
-              echo "::warning::Could not post the screenshot-diff comment; the snapshots are in the roborazzi-screenshots artifact."
-            fi
-          fi
+    with:
+      snapshot-dir: app/src/test/snapshots/images/
+      head-sha: ${{ needs.sync-screenshots.outputs.commit-sha }}
+      base-ref: ${{ github.event.pull_request.base.ref }}
+      pr-number: ${{ github.event.pull_request.number }}
+      r2-account-id: ${{ vars.SCREENSHOT_DIFF_R2_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
+      r2-bucket: ${{ vars.SCREENSHOT_DIFF_R2_BUCKET }}
+      r2-public-url: ${{ vars.SCREENSHOT_DIFF_R2_PUBLIC_URL }}
+    secrets:
+      r2-token: ${{ secrets.SCREENSHOT_DIFF_R2_TOKEN }}
+      r2-account-id: ${{ secrets.SCREENSHOT_DIFF_R2_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
 
   # Publishes the verdict as the App's `lanes` status: green only when every
   # job the lane called for passed, and a docs-lane skip is re-derived here
