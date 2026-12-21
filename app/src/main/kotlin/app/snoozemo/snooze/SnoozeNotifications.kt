@@ -1,10 +1,14 @@
 package app.snoozemo.snooze
 
+import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.VisibleForTesting
 import app.snoozemo.R
@@ -30,6 +34,7 @@ import app.snoozemo.core.ZenFailure
 import app.snoozemo.ui.ACTION_RESTORE_RINGER
 import app.snoozemo.ui.MainActivity
 import app.snoozemo.ui.formatSheetTime
+import java.time.Duration
 import java.time.Instant
 import app.snoozemo.tile.TileReadout
 import app.snoozemo.tile.TileReadoutStore
@@ -478,6 +483,7 @@ class SnoozeNotifications(private val context: Context) {
                     readout = startedAtMs to readout,
                 )
             }
+            armOfferExpiry(settled)
         }
         // After the card is up, never before it: this is a binder query into
         // another app's provider and the notification is on the arm path
@@ -1009,7 +1015,57 @@ class SnoozeNotifications(private val context: Context) {
      * taken back is not one to keep showing.
      */
     private fun cachedOfferFor(snooze: ActiveSnooze, readable: Boolean): Instant? =
-        offer?.takeIf { it.matches(snooze, readable) }?.endsAt
+        currentOffer(snooze, readable)?.endsAt
+
+    /** The cached answer, unless it is for another snooze or its time is now too close to choose. */
+    private fun currentOffer(snooze: ActiveSnooze, readable: Boolean): MeetingOffer? =
+        offer?.takeIf { it.matches(snooze, readable) && !it.isSpent(wallNow()) }
+
+    /**
+     * Rebuilds the card when the time on its button gets too close to choose,
+     * which nothing else reposts for: a snooze can go hours without a state
+     * change, and the button would sit there failing on every tap.
+     *
+     * A listener on a non-wakeup alarm: it costs no battery, since it waits for
+     * the phone to be awake, which is before anyone can see the card. Dying
+     * with the process is fine too, as a restored snooze posts its card again.
+     */
+    private fun armOfferExpiry(endsAt: Instant?) {
+        if (endsAt == null) return
+        val delay = Duration.between(wallNow(), endsAt.minus(ActiveSnooze.MIN_CAP)).toMillis().coerceAtLeast(0L)
+        val expiry = AlarmManager.OnAlarmListener { readCalendar.execute(::replaceSpentOffer) }
+        synchronized(ongoingLock) {
+            disarmOfferExpiry()
+            runCatching {
+                context.getSystemService(AlarmManager::class.java).set(
+                    AlarmManager.ELAPSED_REALTIME,
+                    SystemClock.elapsedRealtime() + delay,
+                    OFFER_EXPIRY_TAG,
+                    expiry,
+                    Handler(Looper.getMainLooper()),
+                )
+                offerExpiry = expiry
+            }.onFailure {
+                Log.w(TAG, "Arming the refresh of the meeting-end button failed; it may outlast its use.", it)
+                SnoozeDebugLog.failure(it, "calendar: the button's refresh was refused")
+            }
+        }
+    }
+
+    private fun disarmOfferExpiry() {
+        offerExpiry?.let { context.getSystemService(AlarmManager::class.java).cancel(it) }
+        offerExpiry = null
+    }
+
+    /** Off the main thread, and guarded like the calendar worker's own repost. */
+    private fun replaceSpentOffer() {
+        val (live, generation) = synchronized(ongoingLock) {
+            val live = if (ongoingUp) ActiveSnoozeStore(context).load() else null
+            live?.let { it to ongoingGeneration }
+        } ?: return
+        SnoozeDebugLog.event("calendar: the offered end is too close to choose; rebuilding the card")
+        showOngoing(live, onlyIfGeneration = generation)
+    }
 
     /**
      * Reads the calendar off the main thread and reposts if it found a time.
@@ -1019,7 +1075,7 @@ class SnoozeNotifications(private val context: Context) {
      * time it runs the cache covers the card it is rebuilding.
      */
     private fun refreshOfferIfUnknown(snooze: ActiveSnooze, readable: Boolean) {
-        if (offer?.matches(snooze, readable) == true) return
+        if (currentOffer(snooze, readable) != null) return
         if (!readable) {
             // Cached as "nothing", so a card reposted every state change does
             // not re-ask a question whose answer is a permission check — and
@@ -1039,8 +1095,8 @@ class SnoozeNotifications(private val context: Context) {
             // queue. One thread runs them in order, so by now the first answer
             // may already be in hand, and re-querying for it would be two
             // provider round trips where SPEC.md §4.3 promises one per snooze.
-            if (offer?.matches(snooze, readable) == true) return@execute
-            val now = Instant.ofEpochMilli(SnoozeClock.read().wallMillis)
+            if (currentOffer(snooze, readable) != null) return@execute
+            val now = wallNow()
             val found = MeetingEnd.offerFor(
                 snooze,
                 NextMeetings.endsBefore(context, snooze, now),
@@ -1241,6 +1297,7 @@ class SnoozeNotifications(private val context: Context) {
         synchronized(ongoingLock) {
             ongoingGeneration++
             ongoingUp = false
+            disarmOfferExpiry()
             // Before the cancel, and unconditionally: the platform keeps a
             // foreground service's notification on screen through a `cancel`,
             // so releasing it is what actually lets this card go. Harmless
@@ -1983,6 +2040,8 @@ class SnoozeNotifications(private val context: Context) {
             channelsCreated = false
             bypassReapplyAttempted = false
             offer = null
+            offerExpiry = null
+            wallNow = { Instant.ofEpochMilli(SnoozeClock.read().wallMillis) }
             ongoingGeneration = 0L
             ongoingUp = false
             readCalendar = Executor { it.run() }
@@ -2033,6 +2092,13 @@ class SnoozeNotifications(private val context: Context) {
          */
         @Volatile
         private var offer: MeetingOffer? = null
+
+        /** The wall clock offers are judged against: a test cannot move the real one. */
+        @VisibleForTesting
+        internal var wallNow: () -> Instant = { Instant.ofEpochMilli(SnoozeClock.read().wallMillis) }
+
+        /** The alarm that rebuilds the card once [offer]'s time is too close; under [ongoingLock]. */
+        private var offerExpiry: AlarmManager.OnAlarmListener? = null
 
         /** Serializes posting the ongoing card against taking it down. */
         private val ongoingLock = Any()
@@ -2110,9 +2176,17 @@ class SnoozeNotifications(private val context: Context) {
                 forSnoozeMillis == snooze.startedAt.toEpochMilli() &&
                     capMillis == snooze.capExpiresAt.toEpochMilli() &&
                     this.readable == readable
+
+            /**
+             * Whether the service would now refuse this time (SPEC.md §4.3):
+             * the rule [MeetingEnd] offered it by, read again later.
+             */
+            fun isSpent(now: Instant): Boolean =
+                endsAt != null && !endsAt.isAfter(now.plus(ActiveSnooze.MIN_CAP))
         }
 
         private const val TAG = "SnoozeNotifications"
+        private const val OFFER_EXPIRY_TAG = "snoozemo:offer-expiry"
 
         const val CHANNEL_ACTIVE = "snooze_active"
         const val CHANNEL_ENDED = "snooze_ended"

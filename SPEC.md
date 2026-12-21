@@ -1229,7 +1229,8 @@ another app's provider is precisely the kind of call §6.9 keeps off the arm pat
 notification goes up with the two actions it has always had and gains the third a moment later if
 there is one — the same show-now-fill-in-later trade every screen here makes. The answer is cached
 against the snooze's identity *and* its current cap, so a `+30 min` re-asks and a card reposted on
-every state change does not.
+every state change does not. Once the offered time comes within the 30-minute floor, the card drops
+it and offers the next meeting's end, if there is one.
 
 **The action carries the snooze it was offered for, and the service declines a claim that no
 longer matches** (§4.4's identity check). A notification is exactly where that matters: the card
