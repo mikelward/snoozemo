@@ -1448,6 +1448,14 @@ the point is that every other line of the app is worthless if it isn't true.
       once only 1.5s after arming and 2.5s after the previous snooze's release had deactivated
       the same rule.
 
+      **The `DND_TURNED_OFF` shape very likely has its fix** (2026-12-21). The capture is from
+      487, where every arm lowered the ringer *after* turning the rule on, and that write
+      turned the rule off again. "Fix a snooze ending the moment it started" (516) reversed the
+      order; see *Arming can end its own snooze* below. It also explains the read-back finding
+      the rule off, which a stale broadcast does not. Reopen this shape only on a capture from
+      516 or later, and leave the veto alone until then. The paragraphs below are the reasoning
+      from before that fix.
+
       That second shape is the suspect: a stale deactivation broadcast from the snooze that
       just ended, landing on the one just armed. `reconcileRuleStatus` already re-reads
       `ruleActivation` to veto exactly this, and the veto did not hold — meaning the read-back
