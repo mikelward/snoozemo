@@ -1,6 +1,7 @@
 package app.snoozemo.snooze
 
 import android.Manifest
+import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.ContentProvider
 import android.content.ContentValues
@@ -76,7 +77,7 @@ class SnoozeNotificationsCalendarTest {
     }
 
     /** Answers any `Instances` query with a single end time, and counts them. */
-    private class OneMeetingProvider(private val end: Instant) : ContentProvider() {
+    private class OneMeetingProvider(var end: Instant) : ContentProvider() {
 
         /** How many times the calendar has actually been asked. */
         var queries: Int = 0
@@ -811,6 +812,65 @@ class SnoozeNotificationsCalendarTest {
             "no card to re-format, so no reason to start the service",
             shadowOf(appContext).nextStartedService,
         )
+    }
+
+    /** Runs the button-refresh alarm, as the platform does once its time comes. */
+    private fun fireOfferExpiry() {
+        val alarms = shadowOf(appContext.getSystemService(AlarmManager::class.java))
+        val alarm = alarms.scheduledAlarms.single { it.onAlarmListener != null }
+        assertEquals("it must not wake the phone", AlarmManager.ELAPSED_REALTIME, alarm.type)
+        alarm.onAlarmListener!!.onAlarm()
+        while (held.isNotEmpty()) held.removeAt(0).run()
+    }
+
+    private fun offeredEnd(): Long? = currentOngoing().actions
+        .map { shadowOf(it.actionIntent).savedIntent }
+        .firstOrNull { it.hasExtra(SnoozeService.EXTRA_CAP_EXPIRES_AT) }
+        ?.getLongExtra(SnoozeService.EXTRA_CAP_EXPIRES_AT, 0L)
+
+    @Test
+    fun `an end too close to choose leaves the card without another state change`() {
+        val record = snoozeFixture(now)
+        ActiveSnoozeStore(appContext).arm(record)
+        SnoozeNotifications(appContext).showOngoing(record)
+        held.removeAt(0).run()
+        assertTrue(offersUntil(currentOngoing()))
+
+        // 30 minutes before the meeting ends the service starts refusing it.
+        SnoozeNotifications.wallNow = { meetingEnd.minus(ActiveSnooze.MIN_CAP) }
+        fireOfferExpiry()
+
+        assertFalse("the button can only fail now", offersUntil(currentOngoing()))
+    }
+
+    @Test
+    fun `the next meeting's end replaces one too close to choose`() {
+        val record = snoozeFixture(now)
+        ActiveSnoozeStore(appContext).arm(record)
+        SnoozeNotifications(appContext).showOngoing(record)
+        held.removeAt(0).run()
+        assertEquals(meetingEnd.toEpochMilli(), offeredEnd())
+
+        val next = meetingEnd.plus(Duration.ofMinutes(30))
+        provider.end = next
+        SnoozeNotifications.wallNow = { meetingEnd.minus(ActiveSnooze.MIN_CAP) }
+        fireOfferExpiry()
+
+        assertEquals(next.toEpochMilli(), offeredEnd())
+    }
+
+    @Test
+    fun `an ended snooze takes its button refresh with it`() {
+        val record = snoozeFixture(now)
+        ActiveSnoozeStore(appContext).arm(record)
+        val notifications = SnoozeNotifications(appContext)
+        notifications.showOngoing(record)
+        held.removeAt(0).run()
+
+        notifications.cancelOngoing()
+
+        val alarms = shadowOf(appContext.getSystemService(AlarmManager::class.java)).scheduledAlarms
+        assertTrue(alarms.none { it.onAlarmListener != null })
     }
 
     @Test
