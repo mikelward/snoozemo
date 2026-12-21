@@ -794,6 +794,7 @@ jobs:
           name: roborazzi-screenshots
           path: app/src/test/snapshots/images/
           if-no-files-found: ignore
+          retention-days: 1
 
       - name: Upload screenshot test reports
         if: always()
