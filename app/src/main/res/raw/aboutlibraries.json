@@ -737,10 +737,10 @@
         },
         {
             "uniqueId": "androidx.core:core",
-            "artifactVersion": "1.19.1",
+            "artifactVersion": "1.20.0",
             "name": "Core",
             "description": "Provides backward-compatible implementations of Android platform APIs and features.",
-            "website": "https://developer.android.com/jetpack/androidx/releases/core#1.19.1",
+            "website": "https://developer.android.com/jetpack/androidx/releases/core#1.20.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -762,10 +762,10 @@
         },
         {
             "uniqueId": "androidx.core:core-ktx",
-            "artifactVersion": "1.19.1",
+            "artifactVersion": "1.20.0",
             "name": "Core Kotlin Extensions",
             "description": "Kotlin extensions for 'core' artifact",
-            "website": "https://developer.android.com/jetpack/androidx/releases/core#1.19.1",
+            "website": "https://developer.android.com/jetpack/androidx/releases/core#1.20.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -1078,10 +1078,10 @@
         },
         {
             "uniqueId": "androidx.fragment:fragment",
-            "artifactVersion": "1.9.1",
+            "artifactVersion": "1.9.2",
             "name": "fragment",
             "description": "The Support Library is a static library that you can add to your Android application in order to use APIs that are either not available for older platform versions or utility APIs that aren't a part of the framework APIs. Compatible on devices running API 14 or later.",
-            "website": "https://developer.android.com/jetpack/androidx/releases/fragment#1.9.1",
+            "website": "https://developer.android.com/jetpack/androidx/releases/fragment#1.9.2",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -1103,10 +1103,10 @@
         },
         {
             "uniqueId": "androidx.fragment:fragment-ktx",
-            "artifactVersion": "1.9.1",
+            "artifactVersion": "1.9.2",
             "name": "Fragment Kotlin Extensions",
             "description": "Kotlin extensions for 'fragment' artifact",
-            "website": "https://developer.android.com/jetpack/androidx/releases/fragment#1.9.1",
+            "website": "https://developer.android.com/jetpack/androidx/releases/fragment#1.9.2",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -2795,7 +2795,7 @@
         },
         {
             "uniqueId": "com.mikelward.androidlog:logging-android",
-            "artifactVersion": "5.1.114",
+            "artifactVersion": "5.2.119",
             "name": "androidlog logging-android",
             "description": "The Android sinks and bug-report transport for androidlog.",
             "website": "https://github.com/mikelward/androidlog",
@@ -2813,7 +2813,7 @@
         },
         {
             "uniqueId": "com.mikelward.androidlog:logging-core",
-            "artifactVersion": "5.1.114",
+            "artifactVersion": "5.2.119",
             "name": "androidlog logging-core",
             "description": "The privacy floor and ring buffer, testable without Android.",
             "website": "https://github.com/mikelward/androidlog",
@@ -2831,7 +2831,7 @@
         },
         {
             "uniqueId": "com.mikelward.androidzoom:zoom-compose",
-            "artifactVersion": "1.0.21",
+            "artifactVersion": "1.0.24",
             "name": "androidzoom zoom-compose",
             "description": "Text-size state, pinch-to-resize and scaled density for Compose.",
             "website": "https://github.com/mikelward/androidzoom",
@@ -2849,7 +2849,7 @@
         },
         {
             "uniqueId": "com.mikelward.androidzoom:zoom-core",
-            "artifactVersion": "1.0.21",
+            "artifactVersion": "1.0.24",
             "name": "androidzoom zoom-core",
             "description": "The text-size range and pinch math, testable without Android.",
             "website": "https://github.com/mikelward/androidzoom",
