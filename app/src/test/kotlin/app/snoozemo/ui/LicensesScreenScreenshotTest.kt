@@ -45,32 +45,38 @@ class LicensesScreenScreenshotTest {
     private fun libraries(): Libs =
         Libs.Builder().withJson(composeRule.activity, R.raw.aboutlibraries).build()
 
+    private fun activityVersionLabel(libraries: Libs): String =
+        "Version ${requireNotNull(libraries.libraries.first { it.uniqueId == "androidx.activity:activity" }.artifactVersion)}"
+
     @Test
     fun `every bundled component is listed, by name alone`() {
+        val libraries = libraries()
         capture("licenses-screen.png") {
-            LicensesContent(libraries = libraries())
+            LicensesContent(libraries = libraries)
         }
 
         composeRule.onNodeWithText("Open source licenses").assertExists()
         composeRule.onNodeWithText("Activity").assertExists()
         // Name only: the version rides in the details dialog, so a
         // 90-row list stays scannable.
-        composeRule.onNodeWithText("Version 1.13.0").assertDoesNotExist()
+        composeRule.onNodeWithText(activityVersionLabel(libraries)).assertDoesNotExist()
     }
 
     @Test
     fun `tapping a component shows its version and links out to its license`() {
+        val libraries = libraries()
+        val versionLabel = activityVersionLabel(libraries)
         var openedUrl: String? = null
 
         capture {
             LicensesContent(
-                libraries = libraries(),
+                libraries = libraries,
                 onOpenLicenseUrl = { openedUrl = it; true },
             )
         }
 
         composeRule.onNodeWithText("Activity").performClick()
-        composeRule.onNodeWithText("Version 1.13.0").assertExists()
+        composeRule.onNodeWithText(versionLabel).assertExists()
         // Apache-2.0 §4 asks for attribution, and the license name alone does
         // not carry it — the dialog names who wrote the component too.
         composeRule.onNodeWithText("By The Android Open Source Project").assertExists()
@@ -83,7 +89,7 @@ class LicensesScreenScreenshotTest {
         }
 
         composeRule.onNodeWithText("Close").performClick()
-        composeRule.onNodeWithText("Version 1.13.0").assertDoesNotExist()
+        composeRule.onNodeWithText(versionLabel).assertDoesNotExist()
     }
 
     /**
