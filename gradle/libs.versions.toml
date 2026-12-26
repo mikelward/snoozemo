@@ -1,8 +1,8 @@
 [versions]
-androidlog = "5.2.119"
-androidzoom = "1.0.24"
+androidlog = "5.2.120"
+androidzoom = "1.0.26"
 agp = "9.5.3"
-activity = "1.13.0"
+activity = "1.13.1"
 composeBom = "2026.12.00"
 coreKtx = "1.20.0"
 crashlyticsPlugin = "3.0.8"
