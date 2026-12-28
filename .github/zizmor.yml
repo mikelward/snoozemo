@@ -42,7 +42,7 @@ rules:
         # Everything else must pin to a hash.
         "*": hash-pin
   secrets-inherit:
-    # Two callers pass `secrets: inherit` on purpose. The weekly batch
+    # Three callers pass `secrets: inherit` on purpose. The weekly batch
     # caller: the publish job of the called workflow reads GRADLE_UPDATE_PAT
     # from this repository's `gradle-update` environment, and an environment
     # secret reaches a called workflow no other way. The alternative zizmor
@@ -52,7 +52,8 @@ rules:
     # ci.yml's screenshot sync, for the same reason from the other side: its
     # commit job reads CI_COMMIT_ARTIFACT_TOKEN from the `ci-commit-artifact`
     # environment, where a repository-level copy would reach that batch job
-    # through the first caller's `inherit`. The price of `inherit` is that
+    # through the first caller's `inherit`. ci.yml's screenshot comment reads
+    # its R2 settings from the `ci-screenshots` environment the same way. The price of `inherit` is that
     # every repository-level secret here reaches the called jobs too, so
     # this repository keeps its secrets environment-scoped (mikelward/repo's
     # `repo audit` reports any that are not, and `repo setup` moves them).
